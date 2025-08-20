@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>messages.json</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: #ffffff;
+            color: #000000;
+            line-height: 1.6;
+            padding: 20px;
+            font-size: 16px;
+        }
+
+        .json-container {
+            max-width: 100%;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+
+        .key {
+            color: #0451a5;
+        }
+
+        .string {
+            color: #a31515;
+        }
+
+        .input-area {
+            min-height: 40px;
+            border: none;
+            outline: none;
+            background: transparent;
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            color: #a31515;
+            resize: none;
+            width: 100%;
+            display: inline-block;
+            line-height: 1.6;
+        }
+
+        .input-area:focus {
+            background: rgba(0, 0, 0, 0.02);
+        }
+
+        .message-line {
+            margin: 0;
+        }
+
+        .clickable-space {
+            min-height: 40px;
+            cursor: text;
+            display: block;
+            width: 100%;
+        }
+
+        .clickable-space:hover {
+            background: rgba(0, 0, 0, 0.02);
+        }
+
+        @media (max-width: 768px) {
+            body {
+                padding: 15px;
+                font-size: 14px;
+            }
+            
+            .input-area {
+                font-size: 14px;
+            }
+        }
+
+        .setup-needed {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            border-radius: 4px;
+            padding: 15px;
+            margin-bottom: 20px;
+            font-size: 14px;
+            color: #856404;
+        }
+
+        .setup-input {
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+            margin-right: 10px;
+            width: 300px;
+        }
+
+        .setup-button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+        }
+
+        @media (max-width: 768px) {
+            .setup-input {
+                width: 100%;
+                margin-bottom: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- CONFIGURATION: Edit these values -->
+    <script>
+        const PERSON_1_NAME = "person 1";
+        const PERSON_2_NAME = "person 2";
+        // Paste your NPoint URL here:
+        const NPOINT_URL = ""; // Example: "https://api.npoint.io/abc123def456"
+    </script>
+
+    <div id="setupSection" class="setup-needed">
+        <strong>⚠️ Setup Required:</strong><br>
+        1. Go to <a href="https://npoint.io" target="_blank">npoint.io</a><br>
+        2. Create a new JSON document with: <code>{"messages": [], "users": 0}</code><br>
+        3. Edit the NPOINT_URL in the code above with your URL<br><br>
+        <input type="url" id="tempUrl" placeholder="Or paste URL here temporarily" class="setup-input">
+        <button onclick="tempSetup()" class="setup-button">Test</button>
+    </div>
+
+    <div class="json-container" id="jsonContainer">
+{<br>
+  "<span class="key">loading</span>": "<span class="string">Please configure NPoint URL</span>"<br>
+}
+    </div>
+
+    <script>
+        let currentPersonNumber = null;
+        let messages = [];
+        let isInputActive = false;
+        let pollInterval = null;
+
+        // Check if NPoint URL is configured
+        function checkConfiguration() {
+            const configuredUrl = NPOINT_URL || localStorage.getItem('tempNpointUrl');
+            
+            if (!configuredUrl) {
+                document.getElementById('setupSection').style.display = 'block';
+                return false;
+            }
+            
+            document.getElementById('setupSection').style.display = 'none';
+            startApp(configuredUrl);
+            return true;
+        }
+
+        // Temporary setup for testing
+        function tempSetup() {
+            const url = document.getElementById('tempUrl').value.trim();
+            if (!url || !url.includes('npoint.io')) {
+                alert('Please enter a valid NPoint URL');
+                return;
+            }
+            localStorage.setItem('tempNpointUrl', url);
+            checkConfiguration();
+        }
+
+        // Start the application
+        async function startApp(npointUrl) {
+            try {
+                // First, try to get current state
+                const response = await fetch(npointUrl);
+                const data = await response.json();
+                
+                messages = data.messages || [];
+                let userCount = data.users || 0;
+                
+                // Assign person number if not already assigned
+                const storedPerson = localStorage.getItem('personNumber');
+                if (storedPerson) {
+                    currentPersonNumber = parseInt(storedPerson);
+                } else {
+                    if (userCount < 2) {
+                        currentPersonNumber = userCount + 1;
+                        localStorage.setItem('personNumber', currentPersonNumber.toString());
+                        
+                        // Update user count
+                        await fetch(npointUrl, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                messages: messages,
+                                users: currentPersonNumber
+                            })
+                        });
+                    } else {
+                        // If somehow more than 2 people try to join, assign them as person 2
+                        currentPersonNumber = 2;
+                        localStorage.setItem('personNumber', '2');
+                    }
+                }
+                
+                renderMessages();
+                
+                // Start polling for updates
+                pollInterval = setInterval(() => loadMessages(npointUrl), 1500);
+                
+            } catch (error) {
+                document.getElementById('jsonContainer').innerHTML = '{\n  "<span class="key">error</span>": "<span class="string">Failed to connect: ' + error.message + '</span>"\n}';
+            }
+        }
+
+        // Load messages from server
+        async function loadMessages(npointUrl) {
+            if (isInputActive) return; // Don't update while user is typing
+            
+            try {
+                const response = await fetch(npointUrl);
+                const data = await response.json();
+                
+                const newMessages = data.messages || [];
+                if (JSON.stringify(newMessages) !== JSON.stringify(messages)) {
+                    messages = newMessages;
+                    renderMessages();
+                }
+            } catch (error) {
+                console.error('Failed to load messages:', error);
+            }
+        }
+
+        // Render the JSON structure
+        function renderMessages() {
+            const container = document.getElementById('jsonContainer');
+            let content = '{\n';
+            
+            if (messages.length === 0) {
+                content += '  "<span class="key">messages</span>": [],\n';
+            } else {
+                content += '  "<span class="key">messages</span>": {\n';
+                
+                messages.forEach((msg, index) => {
+                    const personName = msg.person === 1 ? PERSON_1_NAME : PERSON_2_NAME;
+                    content += `    "<span class="key">${personName}</span>": "<span class="string">${escapeHtml(msg.text)}</span>"`;
+                    if (index < messages.length - 1) content += ',';
+                    content += '\n';
+                });
+                
+                content += '  },\n';
+            }
+            
+            content += `  "<span class="key">last_updated</span>": "<span class="string">${new Date().toISOString()}</span>"\n`;
+            content += '}';
+            
+            // Add input area
+            const currentPersonName = currentPersonNumber === 1 ? PERSON_1_NAME : PERSON_2_NAME;
+            content += '\n\n<div class="clickable-space" onclick="focusInput()"></div>';
+            content += `\n"<span class="key">${currentPersonName}</span>": "<textarea class="input-area" id="messageInput" placeholder="enter your message here" oninput="handleInput()" onblur="handleBlur()" onfocus="handleFocus()"></textarea>"`;
+            
+            container.innerHTML = content;
+        }
+
+        // Handle input focus
+        function handleFocus() {
+            isInputActive = true;
+            const input = document.getElementById('messageInput');
+            if (input.value === '') {
+                input.style.color = '#999';
+            }
+        }
+
+        // Handle input blur
+        function handleBlur() {
+            setTimeout(() => {
+                isInputActive = false;
+            }, 100);
+        }
+
+        // Handle input changes
+        function handleInput() {
+            const input = document.getElementById('messageInput');
+            input.style.color = '#a31515';
+            
+            // Auto-resize textarea
+            input.style.height = 'auto';
+            input.style.height = input.scrollHeight + 'px';
+        }
+
+        // Focus on the input area
+        function focusInput() {
+            setTimeout(() => {
+                const input = document.getElementById('messageInput');
+                if (input) {
+                    input.focus();
+                }
+            }, 50);
+        }
+
+        // Send message when Enter is pressed
+        document.addEventListener('keydown', async function(e) {
+            if (e.key === 'Enter' && !e.shiftKey && isInputActive) {
+                e.preventDefault();
+                await sendMessage();
+            }
+        });
+
+        // Send message
+        async function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const text = input.value.trim();
+            
+            if (!text) return;
+            
+            const newMessage = {
+                person: currentPersonNumber,
+                text: text,
+                timestamp: new Date().toISOString()
+            };
+            
+            messages.push(newMessage);
+            input.value = '';
+            input.style.height = 'auto';
+            
+            renderMessages();
+            
+            try {
+                const npointUrl = NPOINT_URL || localStorage.getItem('tempNpointUrl');
+                await fetch(npointUrl, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        messages: messages,
+                        users: Math.max(currentPersonNumber, 2)
+                    })
+                });
+            } catch (error) {
+                console.error('Failed to send message:', error);
+                // Remove the message if sending failed
+                messages.pop();
+                renderMessages();
+            }
+        }
+
+        // Escape HTML
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Initialize
+        checkConfiguration();
+    </script>
+</body>
+</html>
